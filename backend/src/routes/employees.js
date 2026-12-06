@@ -13,6 +13,13 @@ const fields = [
 ];
 const sortable = ['id', 'employee_code', 'full_name', 'email', 'designation', 'date_of_joining', 'created_at', 'salary'];
 
+const directoryFields = 'e.id, e.uid, e.employee_code, e.full_name, e.email, e.gender, ' +
+    'e.date_of_joining, e.department_id, e.designation, e.status, e.created_at, e.updated_at';
+const departmentFields = ', d.name AS department_name, d.uid AS department_uid';
+const signInFields = ', EXISTS (SELECT 1 FROM public.users u WHERE u.employee_id = e.id) AS has_login' +
+    ', EXISTS (SELECT 1 FROM public.users u WHERE u.employee_id = e.id AND u.generated_password_vault IS NOT NULL) AS has_saved_password';
+const directorySort = sortable.filter(field => field !== 'salary');
+
 async function employeeValues(body = {}) {
     const email = text(body.email, 'email').toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) badRequest('Invalid email.');
@@ -37,7 +44,8 @@ router.get('/', async (req, res) => {
     const { search, department_id, designation, status, sort = 'full_name', order = 'asc' } = req.query;
     const page = integer(req.query.page ?? '1', 'page');
     const limit = integer(req.query.limit ?? '20', 'limit', 100);
-    const sortColumn = choice(sort, sortable, 'sort');
+    const isEmployee = req.user.role === 'employee';
+    const sortColumn = choice(sort, isEmployee ? directorySort : sortable, 'sort');
     const sortOrder = choice(order, ['asc', 'desc'], 'order');
     const values = [
         search === undefined || search === '' ? null : text(search, 'search'),
@@ -56,21 +64,25 @@ router.get('/', async (req, res) => {
     const { rows: [result] } = await pool.query(
         'SELECT (SELECT count(*)::int ' + from + ') AS total, ' +
         'COALESCE((SELECT jsonb_agg(to_jsonb(p)) FROM (' +
-        'SELECT e.*, d.name AS department_name, d.uid AS department_uid, EXISTS (SELECT 1 FROM public.users u WHERE u.employee_id = e.id) AS has_login, EXISTS (SELECT 1 FROM public.users u WHERE u.employee_id = e.id AND u.generated_password_vault IS NOT NULL) AS has_saved_password ' + from +
+        'SELECT ' + (isEmployee ? directoryFields : 'e.*' + signInFields) + departmentFields + ' ' + from +
         ' ORDER BY ' + ordering + ' LIMIT $6 OFFSET $7) p), \'[]\'::jsonb) AS data',
         [...values, limit, (page - 1) * limit]
     );
-    res.json({ ...result, page, limit, totalPages: Math.ceil(result.total / limit) });
+    res.set('Cache-Control', 'private, no-store').json({ ...result, page, limit, totalPages: Math.ceil(result.total / limit) });
 });
 
 router.get('/:id', async (req, res) => {
+    const id = await recordId('employee', req.params.id);
+    const canViewPrivate = req.user.role !== 'employee' || id === req.user.employee_id;
+    const fields = canViewPrivate ? 'e.*' : directoryFields;
+    const accountFields = req.user.role === 'employee' ? '' : signInFields;
     const { rows: [employee] } = await pool.query(
-        'SELECT e.*, d.name AS department_name, d.uid AS department_uid, EXISTS (SELECT 1 FROM public.users u WHERE u.employee_id = e.id) AS has_login, EXISTS (SELECT 1 FROM public.users u WHERE u.employee_id = e.id AND u.generated_password_vault IS NOT NULL) AS has_saved_password FROM public.employees e ' +
+        'SELECT ' + fields + departmentFields + accountFields + ' FROM public.employees e ' +
         'JOIN public.departments d ON d.id = e.department_id WHERE e.id = $1 AND ($2::integer IS NULL OR e.department_id = $2)',
-        [await recordId('employee', req.params.id), req.user.role === 'hr' ? req.user.department_id : null]
+        [id, req.user.role === 'hr' ? req.user.department_id : null]
     );
     if (!employee) return res.status(404).json({ message: 'Employee not found.' });
-    res.json(employee);
+    res.set('Cache-Control', 'private, no-store').json(employee);
 });
 
 async function createEmployee(client, body) {
