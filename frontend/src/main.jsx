@@ -2,10 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { api, getSession, messageFor, setSession } from './api';
-import { Field, NoticeContext } from './ui';
+import { Field, NoticeContext, useResource } from './ui';
+import { DirectoryProfile, ProfileRail, WorkspaceControls } from './directory';
 import { Dashboard, Reports } from './overview';
 import { Departments, EmployeeProfile, Employees } from './people';
 import { Attendance, Leaves } from './time';
+import { MyAttendance } from './my-attendance';
 import { HrDirectory } from './accounts';
 import { Approvals, Profile } from './workspace';
 import './styles.css';
@@ -13,13 +15,13 @@ import './workspace-theme.css';
 
 const navigation = [
     ['/', 'Dashboard', '⌂'], ['/employees', 'Employees', '♙'], ['/departments', 'Departments', '▤'],
-    ['/hr', 'HR directory', '◇'], ['/leaves', 'Leave requests', '▣'], ['/attendance', 'Attendance', '◷'], ['/approvals', 'Account approvals', '✓'], ['/reports', 'Reports', '▥'], ['/profile', 'My profile', '◎']
+    ['/hr', 'HR directory', '◇'], ['/leaves', 'Leave requests', '▣'], ['/attendance', 'Attendance', '◷'], ['/my-attendance', 'My attendance', '◷'], ['/approvals', 'Account approvals', '✓'], ['/reports', 'Reports', '▥'], ['/profile', 'My profile', '◎']
 ];
 
 const rolePaths = {
-    admin: navigation.map(([path]) => path),
-    hr: ['/employees', '/departments', '/hr', '/leaves', '/attendance', '/approvals', '/profile'],
-    employee: ['/employees', '/leaves', '/approvals', '/profile']
+    admin: navigation.map(([path]) => path).filter(path => path !== '/my-attendance'),
+    hr: ['/employees', '/departments', '/hr', '/leaves', '/attendance', '/my-attendance', '/approvals', '/profile'],
+    employee: ['/employees', '/leaves', '/my-attendance', '/approvals', '/profile']
 };
 const homeFor = role => rolePaths[role]?.[0] ?? '/';
 
@@ -27,7 +29,7 @@ function Brand() {
     return <Link className="brand" to="/"><span aria-hidden="true">HR</span><strong>HR Administration</strong></Link>;
 }
 
-function Login({ session }) {
+function Login({ session, theme, toggleTheme }) {
     const location = useLocation();
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
@@ -48,9 +50,16 @@ function Login({ session }) {
             setBusy(false);
         }
     }
-    return <main className="login"><section className="login-card"><Brand /><h1>Sign in</h1>
-        <p>Manage employees, attendance, and leave.</p>
-        <form onSubmit={signIn}>
+    return <main className="login">
+        <button className="theme-toggle login-theme-toggle" type="button" onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}>{theme === 'dark' ? '☀' : '☾'}</button>
+        <section className="login-card">
+        <header className="login-header"><Brand /></header>
+        <div className="login-content"><div className="login-copy">
+            <h1>Your people, in one place.</h1>
+            <p>Manage employees, attendance, and leave from your HR workspace.</p>
+        </div>
+        <form onSubmit={signIn}><h2>Sign in</h2>
             <Field label="Email" name="email" type="email" rules={{ required: true, autoComplete: 'username' }} value={email} onChange={setEmail} />
             <div className="password-field"><Field label="Password" name="password" type={showPassword ? 'text' : 'password'} rules={{ required: true, autoComplete: 'current-password' }} value={password} onChange={setPassword} />
                 <button className="password-toggle" type="button" aria-label={showPassword ? 'Hide password' : 'Show password'}
@@ -60,7 +69,7 @@ function Login({ session }) {
             </div>
             {error && <p className="error" role="alert">{error}</p>}
             <button className="primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-        </form>
+        </form></div>
     </section></main>;
 }
 
@@ -68,11 +77,26 @@ function Layout({ session, theme, toggleTheme }) {
     const location = useLocation();
     const navigate = useNavigate();
     const [menu, setMenu] = useState(false);
+    const [rail, setRail] = useState(null);
+    const [docked, setDocked] = useState(() => window.matchMedia('(min-width: 1080px)').matches);
+    useEffect(() => {
+        const query = window.matchMedia('(min-width: 1080px)');
+        const resize = () => setDocked(query.matches);
+        query.addEventListener('change', resize);
+        return () => query.removeEventListener('change', resize);
+    }, []);
+    const profile = useResource(session?.token ? '/profiles/me' : null, { account: session?.user.uid });
     if (!session?.token) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
     const role = session.user.role ?? 'admin';
     const allowed = rolePaths[role] ?? [];
     const section = '/' + location.pathname.split('/')[1];
-    if (!allowed.includes(section)) return <Navigate to={homeFor(role)} replace />;
+    if (section !== '/directory' && !allowed.includes(section)) return <Navigate to={homeFor(role)} replace />;
+    const profileOpen = rail?.path === location.pathname ? rail.open : docked && location.pathname === '/';
+    const setProfileOpen = open => setRail({ path: location.pathname, open });
+    function signOut() {
+        navigate('/login', { replace: true });
+        setSession(null);
+    }
     return <div className="layout">
         <aside className={menu ? 'sidebar sidebar-open' : 'sidebar'}><Brand />
             <nav aria-label="Main navigation" id="main-navigation">{navigation.filter(([path]) => allowed.includes(path)).map(([path, title, icon]) =>
@@ -80,10 +104,13 @@ function Layout({ session, theme, toggleTheme }) {
                     <span aria-hidden="true">{icon}</span>{title}
                 </NavLink>)}</nav>
         </aside>
-        <div className="workspace"><header className="topbar">
+        <div className={profileOpen && docked ? 'workspace workspace-with-profile' : 'workspace'}><header className="topbar">
             <button className="menu-button" aria-expanded={menu} aria-controls="main-navigation" onClick={() => setMenu(value => !value)}>Menu</button>
-            <div className="account"><button className="theme-toggle" type="button" onClick={toggleTheme} aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} title={theme === 'dark' ? 'Light mode' : 'Dark mode'}>{theme === 'dark' ? '☀' : '☾'}</button><Link to="/profile" className="role-label">{role === 'hr' ? 'HR' : role}</Link><span>{session.user.email}</span><button onClick={() => { navigate('/login', { replace: true }); setSession(null); }}>Sign out</button></div>
-        </header><main className="content"><Outlet context={{ role }} /></main></div>
+            <WorkspaceControls session={session} profile={profile} theme={theme} toggleTheme={toggleTheme}
+                profileOpen={profileOpen} toggleProfile={() => setProfileOpen(!profileOpen)} />
+        </header><main className="content"><Outlet context={{ role, profile }} /></main>
+        {profileOpen && <ProfileRail profile={profile} showAttendance={role === 'admin' && location.pathname === '/'} docked={docked} onClose={() => setProfileOpen(false)} signOut={signOut} />}
+        </div>
     </div>;
 }
 
@@ -108,7 +135,7 @@ function App() {
     }, [notice]);
     return <NoticeContext.Provider value={setNotice}>
         <Routes>
-            <Route path="/login" element={<Login session={session} />} />
+            <Route path="/login" element={<Login session={session} theme={theme} toggleTheme={toggleTheme} />} />
             <Route element={<Layout session={session} theme={theme} toggleTheme={toggleTheme} />}>
                 <Route index element={<Dashboard />} />
                 <Route path="departments" element={<Departments />} />
@@ -116,10 +143,12 @@ function App() {
                 <Route path="employees/:id" element={<EmployeeProfile />} />
                 <Route path="hr" element={<HrDirectory />} />
                 <Route path="attendance" element={<Attendance />} />
+                <Route path="my-attendance" element={<MyAttendance />} />
                 <Route path="leaves" element={<Leaves />} />
                 <Route path="reports" element={<Reports />} />
                 <Route path="approvals" element={<Approvals />} />
                 <Route path="profile" element={<Profile />} />
+                <Route path="directory/:role/:uid" element={<DirectoryProfile />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
         </Routes>

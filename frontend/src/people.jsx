@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
-import { api, messageFor } from './api';
-import { CredentialsDialog } from './accounts';
+import { api } from './api';
+import { CredentialsDialog, PasswordCell } from './accounts';
 import {
     activeParams, clean, ConfirmDelete, displayDate, EditForm, Field, human, options,
     Page, recordKey, Result, Status, Table, useNotice, useResource
@@ -84,8 +84,6 @@ export function Employees() {
     const { role } = useOutletContext();
     const admin = role === 'admin';
     const [credentials, setCredentials] = useState(null);
-    const [resetError, setResetError] = useState('');
-    const [resetting, setResetting] = useState(false);
     const [query] = useSearchParams();
     const [filters, setFilters] = useState({ search: '', department_id: query.get('department') ?? '', designation: '', status: '', sort: 'full_name', order: 'asc', page: 1 });
     const [editing, setEditing] = useState(null);
@@ -113,7 +111,6 @@ export function Employees() {
 
     return <Page title="Employees" description="Browse staff records and manage employee profiles."
         action={role !== 'hr' && <button className="primary" disabled={!choices.length} onClick={() => setEditing({ status: 'active' })}>{admin ? 'Add employee' : 'Request new employee'}</button>}>
-        {resetError && <p className="error" role="alert">{resetError}</p>}
         {credentials && <CredentialsDialog account={credentials} onClose={() => setCredentials(null)} />}
         {departments.error && <p className="error" role="alert">{departments.error} <button onClick={departments.reload}>Retry</button></p>}
         {departments.data && !choices.length && <p className="callout">Create a <Link to="/departments">department</Link> before adding employees.</p>}
@@ -131,18 +128,12 @@ export function Employees() {
                     ['Employee', row => <Link to={'/employees/' + recordKey(row)}>{row.full_name}</Link>],
                     ['Employee ID', 'employee_code'], ['Email', 'email'], ['Department', 'department_name'], ['Designation', 'designation'],
                     ['Status', row => <Status value={row.status} />],
-                    ...(admin ? [['Sign-in', row => row.has_login ? 'Enabled' : 'Not set up']] : []),
-                    ['Actions', row => <div className="row-actions"><RowActions row={row} label={row.full_name} onEdit={setEditing} onDelete={role !== 'hr' ? setDeleting : undefined} />
-                        {admin && <button disabled={resetting} onClick={async () => {
-                            if (!window.confirm('Generate a new password and revoke this employee’s existing sessions?')) return;
-                            setResetting(true);
-                            setResetError('');
-                            try {
-                                const { data } = await api.post('/employees/' + recordKey(row) + '/password');
-                                if (data.generated_password) setCredentials(data);
-                            } catch (error) { setResetError(await messageFor(error)); }
-                            finally { setResetting(false); }
-                        }}>Generate password</button>}</div>]
+                    ...(admin ? [
+                        ['Sign-in', row => row.has_login ? 'Enabled' : 'Not set up'],
+                        ['Password', row => <PasswordCell row={row} collection="employees" onReveal={setCredentials} reload={employees.reload} />]
+                    ] : []),
+                    ...(role !== 'employee' ? [['Actions', row => <RowActions row={row} label={row.full_name}
+                        onEdit={setEditing} onDelete={admin ? setDeleting : undefined} />]] : [])
                 ]} />
                 <div className="pagination"><span>{result.total} {result.total === 1 ? 'employee' : 'employees'} · Page {filters.page} of {Math.max(result.totalPages, 1)}</span>
                     <button disabled={filters.page === 1} onClick={() => filter('page', filters.page - 1)}>Previous</button>

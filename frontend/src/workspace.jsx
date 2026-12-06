@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import { api, messageFor } from './api';
 import { CredentialsDialog } from './accounts';
+import { ProfilePhoto } from './directory';
 import { EditForm, Field, human, Page, Result, Status, Table, useNotice, useResource } from './ui';
 
 export function Approvals() {
@@ -40,7 +41,7 @@ export function Approvals() {
 }
 
 export function Profile() {
-    const profile = useResource('/profiles/me');
+    const { profile } = useOutletContext();
     const [search, setSearch] = useState('');
     const admins = useResource('/profiles/admins', { search });
     const [editing, setEditing] = useState(false);
@@ -48,6 +49,7 @@ export function Profile() {
     return <Page title="My profile" description="View your account details and find administrator contacts.">
         <Result request={profile}>{user => <section className="panel profile">
             <div className="profile-heading"><h2>{user.full_name}</h2><button onClick={() => setEditing(true)}>Edit profile</button></div>
+            <ProfilePhoto person={user} reload={profile.reload} />
             <dl>{[['Email', user.email], ['Role', human(user.role)], ['Department', user.department_name],
                 ['Designation', user.designation], ['Phone', user.phone]].map(([label, value]) =>
                 <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}</dl>

@@ -6,7 +6,7 @@ import { ConfirmDelete, EditForm, Field, Modal, Page, recordKey, Result, Status,
 export function CredentialsDialog({ account, onClose }) {
     const [copied, setCopied] = useState(false);
     return <Modal title="Generated sign-in password" onClose={onClose}>
-        <p>Share these credentials privately. You can generate a replacement after closing this window.</p>
+        <p>Share this password privately. Admins can view or replace it from the Password column.</p>
         <dl><dt>Email</dt><dd>{account.email}</dd><dt>Password</dt><dd><code className="generated-secret">{account.generated_password}</code></dd></dl>
         <div className="dialog-actions">
             <button onClick={async () => {
@@ -16,6 +16,38 @@ export function CredentialsDialog({ account, onClose }) {
             <button className="primary" onClick={onClose}>Done</button>
         </div>
     </Modal>;
+}
+
+export function PasswordCell({ row, collection, onReveal, reload }) {
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+    const endpoint = '/' + collection + '/' + recordKey(row) + '/password';
+
+    async function request(reset) {
+        if (reset && row.has_saved_password &&
+            !window.confirm('Replace the password and sign this person out of all sessions?')) return;
+        if (reset && row.has_login !== false && !row.has_saved_password &&
+            !window.confirm('Generate a new password and sign this person out of any existing sessions?')) return;
+        setBusy(true);
+        setError('');
+        try {
+            const { data } = reset ? await api.post(endpoint) : await api.get(endpoint);
+            onReveal(data);
+            if (reset) reload();
+        } catch (failure) {
+            setError(await messageFor(failure));
+        } finally { setBusy(false); }
+    }
+
+    return <div className="password-actions">
+        <div className="row-actions">
+            {row.has_saved_password && <button disabled={busy} aria-label={'View password for ' + row.full_name}
+                onClick={() => request(false)}>View</button>}
+            <button disabled={busy} aria-label={(row.has_saved_password ? 'Reset' : 'Generate') + ' password for ' + row.full_name}
+                onClick={() => request(true)}>{row.has_saved_password ? 'Reset' : 'Generate'}</button>
+        </div>
+        {error && <span className="password-action-error" role="alert">{error}</span>}
+    </div>;
 }
 
 export function HrDirectory() {
@@ -29,8 +61,6 @@ export function HrDirectory() {
     const [editing, setEditing] = useState(null);
     const [deleting, setDeleting] = useState(null);
     const [credentials, setCredentials] = useState(null);
-    const [error, setError] = useState('');
-    const [resetting, setResetting] = useState(false);
     const notify = useNotice();
     const choices = (departments.data ?? []).map(department => [recordKey(department), department.name]);
     const fields = [
@@ -43,7 +73,6 @@ export function HrDirectory() {
         action={<button className="primary" disabled={!choices.length} onClick={() => setEditing({})}>{admin ? 'Add HR account' : 'Request new HR account'}</button>}>
         {admin && departments.data && !choices.length && <p className="callout">Create a department before adding an HR account.</p>}
         {admin && departments.error && <p className="error" role="alert">{departments.error} <button onClick={departments.reload}>Retry</button></p>}
-        {error && <p className="error" role="alert">{error}</p>}
         <div className="panel"><div className="filters">
             <Field name="search" label="Search HR" value={search} onChange={setSearch} />
             <Field name="department" label="Department" value={department} onChange={setDepartment} choices={ [
@@ -54,18 +83,13 @@ export function HrDirectory() {
         )} empty="No HR accounts to display." columns={[
             ['Name', 'full_name'], ['Email', 'email'], ['Department', 'department_name'],
             ['Status', row => <Status value={row.is_active ? 'active' : 'inactive'} />],
-            ...(admin ? [['Actions', row => <div className="row-actions">
-                <button onClick={() => setEditing(row)}>Edit</button>
-                <button disabled={resetting} onClick={async () => {
-                    if (!window.confirm('Generate a new password and revoke this HR account’s existing sessions?')) return;
-                    setResetting(true);
-                    setError('');
-                    try { const { data } = await api.post('/hr/' + row.uid + '/password'); setCredentials(data); }
-                    catch (failure) { setError(await messageFor(failure)); }
-                    finally { setResetting(false); }
-                }}>Generate password</button>
-                <button onClick={() => setDeleting(row)}>Delete</button>
-            </div>]] : [])
+            ...(admin ? [
+                ['Password', row => <PasswordCell row={row} collection="hr" onReveal={setCredentials} reload={directory.reload} />],
+                ['Actions', row => <div className="row-actions">
+                    <button onClick={() => setEditing(row)}>Edit</button>
+                    <button onClick={() => setDeleting(row)}>Delete</button>
+                </div>]
+            ] : [])
         ]} />}</Result></div>
         {editing && <EditForm title={editing.uid ? 'Edit HR account' : 'Add HR account'} fields={fields}
             initial={{ ...editing, department_id: editing.department_uid, is_active: String(editing.is_active ?? true) }}

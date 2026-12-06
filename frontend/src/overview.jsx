@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useOutletContext } from 'react-router-dom';
 import { api, messageFor } from './api';
 import { activeParams, Cards, DateFilters, displayDate, Field, human, Page, recordKey, Result, Status, Table, useNotice, useResource } from './ui';
 import { useEmployeeChoices } from './time';
+import { AttendanceCalendar } from './calendar';
 
 function formatTimestamp(value) {
     return new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'Asia/Kolkata' }).format(new Date(value));
@@ -20,7 +21,7 @@ function DashboardCharts() {
             <section className="panel workforce-chart">
                 <h2>Workforce status</h2>
                 <div className="workforce-content">
-                    <div className="workforce-ring" style={{ '--share': share + '%', '--ring-fill': total ? '#75bf92' : '#365347' }}>
+                    <div className="workforce-ring" style={{ '--share': share + '%' }}>
                         <div><strong>{total}</strong><span>Employees</span></div>
                     </div>
                     <dl><div><dt>Active</dt><dd>{active}</dd></div><div><dt>Inactive</dt><dd>{inactive}</dd></div></dl>
@@ -32,20 +33,24 @@ function DashboardCharts() {
 
 export function Dashboard() {
     const request = useResource('/dashboard');
-    return <Page title="Dashboard" description="Employee, attendance, and leave activity across your organization.">
+    const { profile } = useOutletContext();
+    const name = profile.data?.full_name?.trim().split(/\s+/)[0];
+    return <Page title={name ? 'Welcome back, ' + name : 'Dashboard'}
+        action={<time className="dashboard-date">{formatTimestamp(new Date())}</time>}>
         <Result request={request}>{data => <>
-            <Cards entries={[
+            <div className="dashboard-metrics"><Cards entries={[
                 ['Total employees', data.total_employees], ['Departments', data.total_departments],
                 ['Present today · IST', data.present_today], ['Pending leave', data.pending_leaves]
-            ]} />
-            <DashboardCharts />
-            <section className="panel"><div className="section-head"><h2>Recently added employees</h2><Link to="/employees">View all employees</Link></div>
+            ]} /></div>
+            <section className="panel dashboard-recent"><div className="section-head"><h2>Recently added employees</h2><Link to="/employees">View all employees</Link></div>
                 <Table rows={data.recent_employees} empty="No employees have been added yet." columns={[
                     ['Employee', row => <Link to={'/employees/' + recordKey(row)}>{row.full_name}</Link>],
                     ['Employee ID', 'employee_code'], ['Added', row => formatTimestamp(row.created_at)]
                 ]} />
             </section>
         </>}</Result>
+        <AttendanceCalendar />
+        <DashboardCharts />
     </Page>;
 }
 

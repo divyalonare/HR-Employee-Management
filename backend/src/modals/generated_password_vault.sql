@@ -1,0 +1,1 @@
+ALTER TABLE public.users ADD COLUMN generated_password_vault text;

@@ -37,7 +37,7 @@ export function Result({ request, children }) {
 
 export function Page({ title, description, action, children }) {
     return <section><header className="page-header"><div><h1>{title}</h1>
-        <p>{description}</p></div>{action}</header>{children}</section>;
+        {description && <p>{description}</p>}</div>{action}</header>{children}</section>;
 }
 
 export const human = value => String(value ?? '').replaceAll('_', ' ').replace(/\b\w/g, char => char.toUpperCase());

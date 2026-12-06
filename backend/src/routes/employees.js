@@ -1,7 +1,8 @@
 const { Router } = require('express');
 const pool = require('../db');
-const admin = require('../middleware/authorize')('admin');
-const { generateCredentials } = require('../credentials');
+const authorize = require('../middleware/authorize');
+const admin = authorize('admin');
+const { generateCredentials, sendSavedPassword } = require('../credentials');
 const recordId = require('../record-id');
 const { badRequest, text, integer, choice, date, employeeStatuses } = require('./input');
 
@@ -55,7 +56,7 @@ router.get('/', async (req, res) => {
     const { rows: [result] } = await pool.query(
         'SELECT (SELECT count(*)::int ' + from + ') AS total, ' +
         'COALESCE((SELECT jsonb_agg(to_jsonb(p)) FROM (' +
-        'SELECT e.*, d.name AS department_name, d.uid AS department_uid, EXISTS (SELECT 1 FROM public.users u WHERE u.employee_id = e.id) AS has_login ' + from +
+        'SELECT e.*, d.name AS department_name, d.uid AS department_uid, EXISTS (SELECT 1 FROM public.users u WHERE u.employee_id = e.id) AS has_login, EXISTS (SELECT 1 FROM public.users u WHERE u.employee_id = e.id AND u.generated_password_vault IS NOT NULL) AS has_saved_password ' + from +
         ' ORDER BY ' + ordering + ' LIMIT $6 OFFSET $7) p), \'[]\'::jsonb) AS data',
         [...values, limit, (page - 1) * limit]
     );
@@ -64,7 +65,7 @@ router.get('/', async (req, res) => {
 
 router.get('/:id', async (req, res) => {
     const { rows: [employee] } = await pool.query(
-        'SELECT e.*, d.name AS department_name, d.uid AS department_uid, EXISTS (SELECT 1 FROM public.users u WHERE u.employee_id = e.id) AS has_login FROM public.employees e ' +
+        'SELECT e.*, d.name AS department_name, d.uid AS department_uid, EXISTS (SELECT 1 FROM public.users u WHERE u.employee_id = e.id) AS has_login, EXISTS (SELECT 1 FROM public.users u WHERE u.employee_id = e.id AND u.generated_password_vault IS NOT NULL) AS has_saved_password FROM public.employees e ' +
         'JOIN public.departments d ON d.id = e.department_id WHERE e.id = $1 AND ($2::integer IS NULL OR e.department_id = $2)',
         [await recordId('employee', req.params.id), req.user.role === 'hr' ? req.user.department_id : null]
     );
@@ -75,13 +76,13 @@ router.get('/:id', async (req, res) => {
 async function createEmployee(client, body) {
     const placeholders = fields.map((_, index) => '$' + (index + 1));
     const values = await employeeValues(body);
-    const { password, hash } = await generateCredentials();
+    const { password, hash, vault } = await generateCredentials();
     const { rows: [employee] } = await client.query(
         'WITH employee AS (INSERT INTO public.employees (' + fields.join(', ') + ') VALUES (' +
         placeholders.join(', ') + ') RETURNING *), account AS (' +
-        'INSERT INTO public.users (email, password_hash, role, employee_id) ' +
-        'SELECT email, $' + (fields.length + 1) + ', \'employee\', id FROM employee RETURNING employee_id) ' +
-        'SELECT employee.* FROM employee JOIN account ON account.employee_id = employee.id', [...values, hash]
+        'INSERT INTO public.users (email, password_hash, generated_password_vault, role, employee_id) ' +
+        'SELECT email, $13, $14, \'employee\', id FROM employee RETURNING employee_id) ' +
+        'SELECT employee.* FROM employee JOIN account ON account.employee_id = employee.id', [...values, hash, vault]
     );
     return { ...employee, generated_password: password };
 }
@@ -100,7 +101,7 @@ router.post('/', async (req, res) => {
     res.status(202).json(request);
 });
 
-router.put('/:id', async (req, res) => {
+router.put('/:id', authorize('admin', 'hr'), async (req, res) => {
     const assignments = fields.map((field, index) => field + ' = $' + (index + 1));
     const { rows: [employee] } = await pool.query(
         'WITH employee AS (UPDATE public.employees SET ' + assignments.join(', ') +
@@ -117,21 +118,30 @@ router.put('/:id', async (req, res) => {
     res.json(employee);
 });
 
+router.get('/:id/password', admin, async (req, res) => {
+    const id = await recordId('employee', req.params.id);
+    const { rows: [account] } = await pool.query(
+        'SELECT email, password_hash, generated_password_vault FROM public.users WHERE employee_id = $1', [id]
+    );
+    sendSavedPassword(res, account);
+});
+
 router.post('/:id/password', admin, async (req, res) => {
     const id = await recordId('employee', req.params.id);
-    const { password, hash } = await generateCredentials();
+    const { password, hash, vault } = await generateCredentials();
     const { rows: [account] } = await pool.query(
-        'INSERT INTO public.users (email, password_hash, role, employee_id) ' +
-        'SELECT email, $1, \'employee\', id FROM public.employees WHERE id = $2 ' +
+        'INSERT INTO public.users (email, password_hash, generated_password_vault, role, employee_id) ' +
+        'SELECT email, $1, $3, \'employee\', id FROM public.employees WHERE id = $2 ' +
         'ON CONFLICT (employee_id) DO UPDATE SET password_hash = EXCLUDED.password_hash, ' +
+        'generated_password_vault = EXCLUDED.generated_password_vault, ' +
         'credential_version = users.credential_version + 1, updated_at = now() RETURNING email',
-        [hash, id]
+        [hash, id, vault]
     );
     if (!account) return res.status(404).json({ message: 'Employee not found.' });
     res.set('Cache-Control', 'no-store').json({ ...account, generated_password: password });
 });
 
-router.delete('/:id', require('../middleware/authorize')('admin', 'employee'), async (req, res) => {
+router.delete('/:id', admin, async (req, res) => {
     try {
         const { rowCount } = await pool.query('DELETE FROM public.employees WHERE id = $1', [
             await recordId('employee', req.params.id)

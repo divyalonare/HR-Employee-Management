@@ -79,8 +79,13 @@ function RecordDetails({ uid, onClose }) {
 
 export function Attendance() {
     const { role } = useOutletContext();
+    const [query] = useSearchParams();
     const [employee, setEmployee] = useHistoryEmployee();
-    const [filters, setFilters] = useState(() => ({ date: employee ? '' : today(), from: '', to: '', search: '' }));
+    const requestedDate = query.get('date');
+    const [filters, setFilters] = useState(() => ({
+        date: requestedDate && /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) ? requestedDate : employee ? '' : today(),
+        from: '', to: '', search: ''
+    }));
     const [creating, setCreating] = useState(false);
     const [details, setDetails] = useState(null);
     const [editing, setEditing] = useState(null);
