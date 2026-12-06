@@ -11,7 +11,7 @@ router.get('/dashboard', async (req, res) => {
             (SELECT count(*)::int FROM public.departments) AS total_departments,
             (SELECT count(*)::int FROM public.attendance
              WHERE attendance_date = (now() AT TIME ZONE 'Asia/Kolkata')::date
-               AND status = 'present') AS present_today,
+               AND employee_id IS NOT NULL AND status = 'present') AS present_today,
             (SELECT count(*)::int FROM public.leave_requests WHERE status = 'pending') AS pending_leaves,
             COALESCE((SELECT jsonb_agg(to_jsonb(recent) ORDER BY recent.created_at DESC, recent.id DESC)
              FROM (SELECT id, uid, employee_code, full_name, created_at FROM public.employees

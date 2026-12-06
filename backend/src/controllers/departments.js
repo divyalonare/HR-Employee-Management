@@ -16,6 +16,10 @@ function readDepartment(body, defaultStatus) {
 }
 
 async function list(req, res) {
+    if (req.query.catalog === 'true') {
+        const { rows } = await pool.query('SELECT id, uid, name FROM public.departments ORDER BY name, id');
+        return res.json(rows);
+    }
     const search = req.query.search ?? '';
 
     if (typeof search !== 'string') {
@@ -23,13 +27,14 @@ async function list(req, res) {
     }
 
     const { rows } = await pool.query(`
-        SELECT d.*, COUNT(e.id)::int AS employee_count
+        SELECT d.*, COUNT(e.id)::int AS employee_count,
+               (SELECT count(*)::int FROM public.users u WHERE u.role = 'hr' AND u.department_id = d.id) AS hr_count
         FROM public.departments AS d
         LEFT JOIN public.employees AS e ON e.department_id = d.id
-        WHERE strpos(lower(d.name), lower($1)) > 0
+        WHERE strpos(lower(d.name), lower($1)) > 0 AND ($2::integer IS NULL OR d.id = $2)
         GROUP BY d.id
         ORDER BY d.name, d.id
-    `, [search.trim()]);
+    `, [search.trim(), req.user.role === 'hr' ? req.user.department_id : null]);
 
     res.json(rows);
 }
