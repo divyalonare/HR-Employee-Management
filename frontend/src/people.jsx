@@ -120,7 +120,7 @@ export function Employees() {
                 <Field name="department_id" label="Department" choices={ [['', 'All departments'], ...choices] } value={filters.department_id} onChange={value => filter('department_id', value)} />
                 <Field name="designation" label="Designation" value={filters.designation} onChange={value => filter('designation', value)} />
                 <Field name="status" label="Status" choices={ [['', 'All statuses'], ...statuses] } value={filters.status} onChange={value => filter('status', value)} />
-                <Field name="sort" label="Sort by" choices={ [['full_name', 'Name'], ['employee_code', 'Employee ID'], ['email', 'Email'], ['designation', 'Designation'], ['date_of_joining', 'Joining date'], ['created_at', 'Created date'], ['salary', 'Salary']] } value={filters.sort} onChange={value => filter('sort', value)} />
+                <Field name="sort" label="Sort by" choices={ [['full_name', 'Name'], ['employee_code', 'Employee ID'], ['email', 'Email'], ['designation', 'Designation'], ['date_of_joining', 'Joining date'], ['created_at', 'Created date'], ...(role === 'employee' ? [] : [['salary', 'Salary']])] } value={filters.sort} onChange={value => filter('sort', value)} />
                 <Field name="order" label="Order" choices={ [['asc', 'Ascending'], ['desc', 'Descending']] } value={filters.order} onChange={value => filter('order', value)} />
             </div>
             <Result request={employees}>{result => <>
@@ -168,7 +168,7 @@ export function EmployeeProfile() {
     };
     return <Result request={profile}>{employee => <Page title={employee.full_name} description={employee.employee_code + ' · ' + employee.designation}
         action={<Link className="button" to="/employees">All employees</Link>}>
-        <div className="panel profile"><h2>Employee details</h2><dl>{Object.entries(labels).map(([key, label]) =>
+        <div className="panel profile"><h2>Employee details</h2><dl>{Object.entries(labels).filter(([key]) => Object.hasOwn(employee, key)).map(([key, label]) =>
             <div key={key}><dt>{label}</dt><dd>{key === 'status' ? human(employee[key]) : key.startsWith('date_') ? displayDate(employee[key]) : employee[key] ?? '—'}</dd></div>)}</dl></div>
         <div className="profile-links">
             {role !== 'employee' && <Link className="button" to={'/attendance?employee_id=' + recordKey(employee)}>Attendance history</Link>}

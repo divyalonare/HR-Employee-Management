@@ -1,104 +1,308 @@
-# HR Employee Management
+# HR Employee Management System
 
-## Run locally
+A full-stack Mini HR & Employee Management System built with **React**, **Node.js / Express** and **PostgreSQL**. An administrator can manage employees, departments, attendance and leave requests, and view HR reports. HR and employee accounts are also supported with role-based access.
 
-Use Node.js 24 and PostgreSQL. Run the commands from the repository root.
+## Table of contents
 
-1. Run `npm --prefix backend ci` and `npm --prefix frontend ci`.
-2. Copy `backend/.env.example` to `backend/.env`. Set `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, and `PGPASSWORD` for your database. Generate a JWT secret with `node -p "require('node:crypto').randomBytes(32).toString('hex')"` and set `JWT_SECRET` locally.
-3. For a fresh database, open a shell in `backend/` and run `node --env-file=.env src/modals/initialize.js` with a PostgreSQL role allowed to install `btree_gist`. The schema source lives in `backend/src/modals/`. The SQL under `database/migrations/` documents the pgAdmin changes. For an existing database, apply pending migrations in number order. Migration `007_add_account_roles.sql` preserves existing admin sign-ins. Migration `008_staff_workflows.sql` adds approval requests and HR attendance and leave records.
-4. In `backend/`, set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in your shell. Run `node --env-file=.env src/create-admin.js` once, then clear those shell variables. The seed script requires at least 12 characters and at most 72 UTF-8 bytes for the password.
-5. From the repository root, start `npm --prefix backend run dev` and `npm --prefix frontend run dev` in separate terminals. Open `http://127.0.0.1:5173` and sign in with the seeded admin.
+1. [Tech stack](#tech-stack)
+2. [Features](#features)
+3. [Architecture](#architecture)
+4. [Project structure](#project-structure)
+5. [Setup and run locally](#setup-and-run-locally)
+6. [Environment variables](#environment-variables)
+7. [Database design](#database-design)
+8. [Roles and access](#roles-and-access)
+9. [API documentation](#api-documentation)
+10. [Business rules](#business-rules)
+11. [Design decisions and known limitations](#design-decisions-and-known-limitations)
 
-Vite forwards `/api` to `http://127.0.0.1:3000` by default. If you change the API port, set `HR_API_TARGET` in the frontend shell before starting Vite. Run `npm --prefix frontend run build` for the production bundle and `npm --prefix frontend run preview` to preview it locally with the API running.
+## Tech stack
 
-## Assignment walkthrough
-
-| Module | Verify in the app |
+| Layer | Technology |
 | --- | --- |
-| Authentication and dashboard | Open a protected page while signed out, sign in, check all four totals and recently added employees, then sign out. |
-| Departments | Add, search, edit, and delete a department. Assign an employee and confirm the employee count and deletion conflict. |
-| Employees | Create and update a profile, search by name, email, and employee ID, filter by department and designation, sort, and paginate. Confirm deletion of an employee with an empty history. |
-| Attendance | Mark attendance, open the record, search and filter by date or employee, and check the summary. Repeat the entry to confirm the duplicate rule. |
-| Leave | Submit a request, confirm overlap handling, approve or reject pending requests, and filter by employee, status, and date. |
-| Reports | Review department distribution, active/inactive totals, daily attendance, employee attendance history, leave totals, and joining records. Change the date filters and download the employee CSV. |
+| Frontend | React 19, React Router, Axios, Vite, plain CSS (light and dark theme) |
+| Backend | Node.js, Express 5 |
+| Database | PostgreSQL (`pg` driver, parameterized SQL, no ORM) |
+| Authentication | JWT (HS256, 1 hour expiry), bcrypt password hashing |
 
-The frontend is a React application with protected routes, reusable forms, confirmation dialogs, status feedback, charts, and responsive navigation. The app supports admin, HR, and employee accounts. See the access matrix below.
+## Features
 
-## Account access
+- **Authentication and dashboard:** email and password login, JWT, logout, protected routes, dashboard cards (total employees, total departments, present today, pending leave requests) and recently added employees.
+- **Employees:** add, edit, delete (blocked when history exists), profile page, search by name, email or employee ID, filter by department and designation, sort, paginate, active/inactive status.
+- **Departments:** create, edit, delete (blocked when employees are assigned), employee count per department, search by name.
+- **Attendance:** mark attendance (present, absent, half day, leave), daily records, filter by date, search by employee name or ID, per-employee history, summary counts. One record per employee per day.
+- **Leave:** apply on behalf of an employee, approve or reject, filter by employee, status and date, leave history, summary counts, automatic leave-day calculation. Overlapping requests are rejected.
+- **Reports:** employees by department, active/inactive summary, daily attendance, leave summary, joining records, charts, date filters, CSV export of employees.
+- **UI:** responsive layout with sidebar navigation, reusable table and form components, client-side validation, success and error notifications, loading indicators, delete confirmation dialogs and empty states.
+- **Extras:** admin, HR and employee roles, self clock-in and clock-out, account approval workflow, profile photo upload, dark mode.
+
+## Architecture
+
+```
+React (Vite, port 5173)
+   |  Axios, /api proxy, Authorization: Bearer <JWT>
+   v
+Express API (port 3000)
+   |  authenticate (verify JWT, load user)  ->  authorize(roles)  ->  route handler
+   |  input validation helpers, centralized error handler
+   v
+PostgreSQL (pg connection pool, parameterized queries)
+```
+
+Request flow: the browser sends a request to `/api/...`. Vite proxies it to Express in development. The `authenticate` middleware verifies the token and checks the account is still active, `authorize(...)` checks the role, the route validates input and runs a parameterized SQL query, and errors fall through to one central error handler that maps PostgreSQL error codes to HTTP status codes (for example `23505` unique violation becomes 409).
+
+## Project structure
+
+```
+backend/
+  src/
+    app.js              Express app, middleware order, route mounting, error handler
+    server.js           Starts the server
+    db.js               PostgreSQL pool
+    credentials.js      Password generation, hashing and encrypted storage
+    record-id.js        Accepts numeric id or UUID in URLs
+    create-admin.js     One-time admin seed script
+    middleware/         authenticate.js, authorize.js
+    routes/             auth, employees, attendance, leaves, reports, hr, approvals, ...
+    controllers/        departments.js
+    modals/             SQL schema files and initialize.js (fresh database setup)
+database/migrations/    Numbered SQL migrations for existing databases
+frontend/
+  src/                  React pages and components (main.jsx holds routes and layout)
+```
+
+## Setup and run locally
+
+### Prerequisites
+
+- Node.js 22 or newer (Node 24 recommended)
+- PostgreSQL 14 or newer, including the `btree_gist` extension (part of the standard contrib package)
+
+Run all commands from the repository root unless stated otherwise.
+
+### 1. Install dependencies
+
+```bash
+npm --prefix backend ci
+npm --prefix frontend ci
+```
+
+### 2. Create the database
+
+```bash
+psql -U postgres -c 'CREATE DATABASE "HR_Employee";'
+```
+
+### 3. Configure the backend
+
+Copy `backend/.env.example` to `backend/.env` and fill in the values:
+
+```bash
+cp backend/.env.example backend/.env        # Windows PowerShell: Copy-Item backend/.env.example backend/.env
+```
+
+Generate two random secrets (run the command twice) and paste one into `JWT_SECRET` and the other into `PASSWORD_VAULT_KEY`:
+
+```bash
+node -p "require('node:crypto').randomBytes(32).toString('hex')"
+```
+
+Also set `PGPASSWORD` (and `PGUSER`, `PGHOST`, `PGPORT`, `PGDATABASE` if yours differ). See [Environment variables](#environment-variables).
+
+### 4. Create the tables
+
+```bash
+cd backend
+node --env-file=.env src/modals/initialize.js
+```
+
+The role used must be allowed to run `CREATE EXTENSION btree_gist`. The schema is created inside one transaction, so a failure leaves the database unchanged.
+
+### 5. Create the first admin account (once)
+
+Still inside `backend/`, use a password of 12 to 72 characters.
+
+Bash:
+
+```bash
+ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD='ChooseAStrongPassword1' node --env-file=.env src/create-admin.js
+```
+
+PowerShell:
+
+```powershell
+$env:ADMIN_EMAIL="admin@example.com"; $env:ADMIN_PASSWORD="ChooseAStrongPassword1"
+node --env-file=.env src/create-admin.js
+Remove-Item Env:ADMIN_EMAIL, Env:ADMIN_PASSWORD
+```
+
+### 6. Start the app
+
+Open two terminals at the repository root:
+
+```bash
+npm --prefix backend run dev      # API on http://127.0.0.1:3000
+npm --prefix frontend run dev     # UI on  http://127.0.0.1:5173
+```
+
+Open **http://127.0.0.1:5173** and sign in with the admin account from step 5.
+
+If the API runs on a different port, set `HR_API_TARGET` (for example `http://127.0.0.1:4000`) in the shell that starts the frontend.
+
+### Production build
+
+```bash
+npm --prefix frontend run build      # output in frontend/dist
+npm --prefix frontend run preview    # preview locally with the API running
+```
+
+### Upgrading an existing database
+
+Apply the files in `database/migrations/` in number order (`001` to `010`). `007_add_account_roles.sql` keeps existing admin sign-ins working.
+
+## Environment variables
+
+Defined in `backend/.env` (template: `backend/.env.example`). The `.env` file is git-ignored.
+
+| Variable | Purpose |
+| --- | --- |
+| `PORT` | API port (default 3000) |
+| `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` | PostgreSQL connection |
+| `JWT_SECRET` | Secret used to sign tokens (required, the server will not start without it) |
+| `PASSWORD_VAULT_KEY` | 64 hex characters (32 bytes). Used to encrypt generated passwords so an admin can reveal them. Keep the same value across restarts |
+
+## Database design
+
+Main tables (all have `id`, a `uid` UUID, `created_at` and `updated_at`):
+
+| Table | Purpose | Key constraints |
+| --- | --- | --- |
+| `users` | Login accounts for admin, HR and employee roles | unique email (case-insensitive), role check, `employee_id` links an employee account, `credential_version` for session revocation |
+| `departments` | Departments | unique name, status check |
+| `employees` | Employee master records | unique `employee_code`, unique email (case-insensitive), `salary >= 0`, birth date not after joining date, FK to departments (`ON DELETE RESTRICT`) |
+| `attendance` | One row per staff member per day | `UNIQUE (employee_id, attendance_date)`, status check, FK to employees |
+| `leave_requests` | Leave applications | date order check, generated `leave_days` column, `EXCLUDE USING gist` constraint that blocks overlapping date ranges per staff member, status check |
+| `account_requests` | Pending requests to create employee or HR accounts | `jsonb` payload, status check |
+
+Relationships: one department has many employees; one employee has many attendance records and many leave requests; one employee has at most one user account.
+
+## Roles and access
 
 | Role | Permissions |
 | --- | --- |
-| Admin | All management features, including creating, editing, deleting, and generating passwords for HR and employee accounts. |
-| HR | View and edit employee records, manage attendance, and decide employee leave within the assigned department. Clock in and out for themselves, submit personal leave, and request HR accounts. View the active HR directory across departments. |
-| Employee | Browse employee records, request new employee accounts, edit their own profile, submit and view their own leave, and clock in or out for themselves. |
+| Admin | Everything: dashboard, reports, employees, departments, attendance, leave decisions, HR and employee accounts, password generation, account approvals |
+| HR | Manage employees, attendance and leave of their own department, request HR accounts, clock in and out, apply for own leave |
+| Employee | Browse employee records, edit own profile, apply for and view own leave, clock in and out, request new employee accounts |
 
-Creating an HR or employee account generates a password. Admins can reopen it using the Password column. Admins can generate a replacement, which invalidates existing sessions, or use the same action to enable sign-in for employee records created before accounts were introduced. The admin can update an employee’s sign-in email by editing their email; an HR edit changes only the employee’s contact email.
+Employee and HR accounts receive a generated password when the account is created. Sign-in always verifies the bcrypt hash. Account requests from HR or employees are created as `pending` and only an admin (or the HR of that department, for employee requests) can approve them.
 
-| Method and path | Account action |
+## API documentation
+
+Base URL: `http://127.0.0.1:3000/api`. Send and receive JSON. Protected routes need `Authorization: Bearer <token>`. Dates use `YYYY-MM-DD`. Resource IDs in URLs accept either the numeric `id` or the UUID `uid`.
+
+### Common status codes
+
+| Code | Meaning |
 | --- | --- |
-| GET /api/hr | Directory for admins and HR |
-| POST /api/hr | Admin creates an HR account with `full_name`, `email`, `department_id`, and optional `is_active` |
-| PUT /api/hr/:uid | Admin updates an HR account using the same fields |
-| DELETE /api/hr/:uid | Admin deletes an HR account |
-| GET /api/hr/:uid/password | Admin reveals a saved HR password |
-| GET /api/employees/:id/password | Admin reveals a saved employee password |
-| POST /api/hr/:uid/password | Admin generates a replacement HR password |
-| POST /api/employees/:id/password | Admin enables sign-in or generates a replacement employee password |
+| 200 / 201 / 204 | Success, created, deleted |
+| 202 | Request accepted for approval |
+| 400 | Validation error |
+| 401 | Missing, invalid or expired token, or wrong credentials |
+| 403 | Role not allowed |
+| 404 | Record or route not found |
+| 409 | Conflict (duplicate, overlap, record has history, already decided) |
+| 500 | Server error |
 
-Passwords are returned as `generated_password` on creation, reset, and admin-only reveal. Ordinary record reads omit passwords. Set `PASSWORD_VAULT_KEY` in `backend/.env` to a separate 32-byte hex key. Keep the same key across restarts. Migration `010_generated_password_vault.sql` adds encrypted storage. Older passwords require a reset before they can be revealed. Employee self-service requests to `/api/leaves` are always scoped to the signed-in employee, regardless of any employee ID in the request.
+### Authentication
 
-Employee account requests are reviewed by an admin or the HR assigned to the requested department. HR account requests require an admin decision. Only approval creates the account and issues the generated password. Sign-in verifies the password hash. The app also stores an encrypted copy of generated passwords for admin reveal. The dashboard's theme switch remembers the browser preference. The staff activity chart uses recorded attendance for worked days and approved calendar days for leave, within the selected dates.
+| Method | Endpoint | Access | Body or query |
+| --- | --- | --- | --- |
+| POST | `/auth/login` | Public | `email`, `password`. Returns `token` and `user` |
 
-| Method and path | Workflow |
-| --- | --- |
-| GET /api/approvals | List visible account requests |
-| PUT /api/approvals/:uid | Approve or reject a pending request |
-| GET /api/profiles/me | View the signed-in account |
-| PUT /api/profiles/me | Update your display name |
-| GET /api/profiles/admins | Search administrator contacts with `search` |
-| PUT /api/attendance/:id | Update attendance for a visible staff member |
-| PUT /api/leaves/:id | Edit an accessible pending leave request |
-| GET /api/departments?catalog=true | List department names and IDs for account forms |
+Logout is client-side: the frontend deletes the stored token.
 
-For attendance and leave, `hr_id` accepts an HR UID in place of `employee_id`. HR may omit both fields to submit their own leave. Admin or same-department HR can decide employee leave. Only admins can decide HR leave.
+### Dashboard and reports (admin only)
 
-The top-bar people search finds employees, HR, and administrators by name, email, or employee ID, subject to department permissions. The account menu opens **My profile**, where users can upload, change, or remove their photo. Migration `009_profile_avatars.sql` adds photo storage for existing databases.
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| GET | `/dashboard` | Total employees, total departments, present today (IST), pending leave, recent employees |
+| GET | `/reports/summary` | Employees by department, active/inactive counts, daily attendance, leave status counts, joining records. Optional `from`, `to` |
+| GET | `/reports/employees.csv` | CSV export of employees. Optional `from`, `to` (joining date) |
 
-| Method and path | Directory and photo action |
-| --- | --- |
-| GET /api/directory?search= | Search accessible staff records by name, email, or employee ID |
-| GET /api/directory/:role/:uid | Read an accessible staff contact card |
-| PUT /api/profiles/me/avatar | Save a bounded JPEG data URL as `avatar_data`, or send `null` to remove it |
+### Departments
 
-## API
+| Method | Endpoint | Access | Description |
+| --- | --- | --- | --- |
+| GET | `/departments` | All roles | List with employee count. Optional `search`. `?catalog=true` returns names and IDs only |
+| POST | `/departments` | Admin | `name`, optional `description`, `status` |
+| PUT | `/departments/:id` | Admin | `name`, `status`, optional `description` |
+| DELETE | `/departments/:id` | Admin | 409 if employees or HR accounts are assigned |
 
-Send JSON request bodies. Records have a PostgreSQL-generated UUID in `uid`. Routes accept UUIDs or existing numeric IDs in resource paths and in `department_id` and `employee_id` request fields and filters. Login returns a one-hour token. Include `Authorization: Bearer <token>` on management requests. For logout, the client clears its token.
+### Employees
 
-| Method and path | Request details |
-| --- | --- |
-| POST /api/auth/login | `email`, `password` |
-| GET /api/dashboard | Totals, present today in IST, pending leave, and recent employees |
-| GET /api/departments | Optional `search` |
-| POST /api/departments | `name`, optional `description`, optional `status` |
-| PUT /api/departments/:id | `name`, `status`, optional `description` |
-| DELETE /api/departments/:id | Returns 409 when employees are assigned |
-| GET /api/employees | `search`, `department_id`, `designation`, `status`, `page`, `limit`, `sort`, `order` |
-| POST /api/employees | Employee fields below |
-| GET /api/employees/:id | Employee profile |
-| PUT /api/employees/:id | Full employee payload |
-| DELETE /api/employees/:id | Returns 409 when attendance or leave history exists |
-| GET /api/attendance/me | HR and employee accounts read their own attendance for today in IST |
-| POST /api/attendance/me | HR and employee accounts send `action` as `clock_in` or `clock_out` for themselves |
-| POST /api/attendance | `employee_id`, `attendance_date`, `status`, optional `check_in_time`, `check_out_time`, `remarks` |
-| GET /api/attendance | `date`, `from`, `to`, `employee_id`, `search`. Use `employee_id` for attendance history. |
-| GET /api/attendance/:id | Attendance record by ID |
-| POST /api/leaves | `employee_id`, `leave_type`, `start_date`, `end_date`, `reason` |
-| GET /api/leaves | `employee_id`, `status`, `from`, `to` |
-| PUT /api/leaves/:id/status | `status` of `approved` or `rejected`, optional `admin_remarks` |
-| GET /api/reports/summary | Optional `from` and `to` for attendance, leave, and joining records |
-| GET /api/reports/employees.csv | Optional `from` and `to` for joining dates |
+| Method | Endpoint | Access | Description |
+| --- | --- | --- | --- |
+| GET | `/employees` | All roles | Query: `search` (name, email, employee ID), `department_id`, `designation`, `status`, `page` (default 1), `limit` (default 20, max 100), `sort`, `order`. Returns `{ total, data, page, limit, totalPages }` |
+| POST | `/employees` | Admin (direct), employee (creates approval request) | Required: `employee_code`, `full_name`, `email`, `date_of_joining`, `department_id`, `designation`, `salary`. Optional: `phone`, `gender`, `date_of_birth`, `address`, `status` |
+| GET | `/employees/:id` | All roles (HR limited to own department) | Employee profile |
+| PUT | `/employees/:id` | Admin, HR | Full employee payload |
+| DELETE | `/employees/:id` | Admin | 409 if attendance or leave history exists (set status to inactive instead) |
 
-Employee writes require `employee_code`, `full_name`, `email`, `date_of_joining`, `department_id`, `designation`, and `salary`. Optional fields include `phone`, `gender`, `date_of_birth`, `address`, and `status` (defaults to `active`). Employee listing defaults to page 1, 20 results, sorted by `full_name` ascending. Sort fields are `id`, `employee_code`, `full_name`, `email`, `designation`, `date_of_joining`, `created_at`, and `salary`.
+Sortable fields: `id`, `employee_code`, `full_name`, `email`, `designation`, `date_of_joining`, and `created_at`. Admins and HR can also sort by `salary`. Employee accounts receive directory fields only in list responses and coworker profiles. Their own individual record still includes salary, date of birth, phone, and address. HR can access full employee records within their assigned department.
 
-Use `YYYY-MM-DD` for dates. Attendance statuses are `present`, `absent`, `half_day`, and `leave`. Leave types are `casual`, `sick`, and `earned`. Leave requests start as pending, count inclusive calendar days, and can be decided once. The overlap constraint covers all statuses.
+### Attendance
+
+| Method | Endpoint | Access | Description |
+| --- | --- | --- | --- |
+| POST | `/attendance` | Admin, HR | `employee_id`, `attendance_date`, `status`, optional `check_in_time`, `check_out_time`, `remarks`. 409 if a record already exists for that day |
+| GET | `/attendance` | Admin, HR | Query: `date`, `from`, `to`, `employee_id`, `search`. Returns `{ data, summary }`. Use `employee_id` for one employee's history |
+| GET | `/attendance/:id` | Admin, HR | Single record |
+| PUT | `/attendance/:id` | Admin, HR | Update a record |
+| GET | `/attendance/me` | HR, employee | Own record for today (IST) |
+| POST | `/attendance/me` | HR, employee | `action`: `clock_in` or `clock_out` |
+
+Attendance statuses: `present`, `absent`, `half_day`, `leave`.
+
+### Leave
+
+| Method | Endpoint | Access | Description |
+| --- | --- | --- | --- |
+| POST | `/leaves` | All roles | `leave_type` (`casual`, `sick`, `earned`), `start_date`, `end_date`, `reason`, plus `employee_id` when an admin or HR applies on behalf. Employees can only apply for themselves |
+| GET | `/leaves` | All roles | Query: `employee_id`, `status`, `from`, `to`. Returns `{ data, summary }`. Employees see only their own |
+| PUT | `/leaves/:id` | Admin, HR | Edit a pending request |
+| PUT | `/leaves/:id/status` | Admin, HR | `status` (`approved` or `rejected`), optional `admin_remarks`. A request can be decided once |
+
+### Accounts, approvals and profiles
+
+| Method | Endpoint | Access | Description |
+| --- | --- | --- | --- |
+| GET | `/hr` | Admin, HR | HR directory |
+| POST | `/hr` | Admin (creates), HR (creates approval request) | `full_name`, `email`, `department_id`, optional `is_active` |
+| PUT, DELETE | `/hr/:uid` | Admin | Update or delete an HR account |
+| GET, POST | `/hr/:uid/password` | Admin | Reveal or regenerate an HR password |
+| GET, POST | `/employees/:id/password` | Admin | Reveal, create or regenerate an employee password |
+| GET | `/approvals` | All roles | Visible account requests |
+| PUT | `/approvals/:uid` | Admin, HR | `status`: `approved` or `rejected` |
+| GET, PUT | `/profiles/me` | All roles | View or update own display name |
+| PUT | `/profiles/me/avatar` | All roles | JPEG data URL (max 64 KB) or `null` to remove |
+| GET | `/profiles/admins` | All roles | Search administrator contacts |
+| GET | `/directory?search=` | All roles | Search people by name, email or employee ID |
+
+## Business rules
+
+- One attendance record per staff member per day (database unique constraint, returned as 409).
+- A staff member cannot have overlapping leave (database exclusion constraint, returned as 409).
+- Leave days are counted inclusively by calendar day and stored in a generated column.
+- A leave request is decided once; the decision and `admin_remarks` are kept.
+- A department with employees or HR accounts cannot be deleted.
+- An employee with attendance or leave history cannot be deleted; set the status to `inactive`, which also revokes their sessions.
+- Employee codes and emails are unique (email comparison is case-insensitive).
+
+## Design decisions and known limitations
+
+- Raw parameterized SQL with the `pg` driver is used instead of an ORM. Dynamic parts of a query, such as sort columns, come from fixed allow-lists.
+- Business rules are enforced in the database (constraints) as well as in the API.
+- Overlapping leave is checked against all statuses, including rejected requests.
+- Generated passwords are stored encrypted (AES-256-GCM) so an admin can reveal them; login still uses the bcrypt hash.
+- "Today" for attendance and the dashboard uses the `Asia/Kolkata` time zone.
+- There are no automated tests yet, and login rate limiting is not implemented.
