@@ -1,0 +1,131 @@
+const { Router } = require('express');
+const pool = require('../db');
+const admin = require('../middleware/authorize')('admin');
+const { generateCredentials } = require('../credentials');
+const recordId = require('../record-id');
+const { badRequest, text, integer, choice, date, employeeStatuses } = require('./input');
+
+const router = Router();
+const fields = [
+    'employee_code', 'full_name', 'email', 'phone', 'gender', 'date_of_birth',
+    'date_of_joining', 'department_id', 'designation', 'salary', 'status', 'address'
+];
+const sortable = ['id', 'employee_code', 'full_name', 'email', 'designation', 'date_of_joining', 'created_at', 'salary'];
+
+async function employeeValues(body = {}) {
+    const email = text(body.email, 'email').toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) badRequest('Invalid email.');
+    const birthDate = body.date_of_birth == null ? null : date(body.date_of_birth, 'date_of_birth');
+    const joiningDate = date(body.date_of_joining, 'date_of_joining');
+    if (birthDate && birthDate > joiningDate) badRequest('Birth date must be on or before joining date.');
+
+    const salary = body.salary;
+    if (!['number', 'string'].includes(typeof salary) || !/^\d{1,10}(?:\.\d{1,2})?$/.test(String(salary))) {
+        badRequest('Salary must be a non-negative decimal with up to two fractional digits.');
+    }
+
+    return [
+        text(body.employee_code, 'employee_code'), text(body.full_name, 'full_name'), email,
+        text(body.phone, 'phone', true), text(body.gender, 'gender', true), birthDate,
+        joiningDate, await recordId('department', body.department_id, 'department_id'), text(body.designation, 'designation'),
+        salary, choice(body.status ?? 'active', employeeStatuses, 'status'), text(body.address, 'address', true)
+    ];
+}
+
+router.get('/', async (req, res) => {
+    const { search, department_id, designation, status, sort = 'full_name', order = 'asc' } = req.query;
+    const page = integer(req.query.page ?? '1', 'page');
+    const limit = integer(req.query.limit ?? '20', 'limit', 100);
+    const sortColumn = choice(sort, sortable, 'sort');
+    const sortOrder = choice(order, ['asc', 'desc'], 'order');
+    const values = [
+        search === undefined || search === '' ? null : text(search, 'search'),
+        department_id === undefined ? null : await recordId('department', department_id, 'department_id'),
+        designation === undefined ? null : text(designation, 'designation'),
+        status === undefined ? null : choice(status, employeeStatuses, 'status')
+    ];
+    const from = 'FROM public.employees e JOIN public.departments d ON d.id = e.department_id ' +
+        'WHERE ($1::text IS NULL OR strpos(lower(e.full_name), lower($1)) > 0 ' +
+        'OR strpos(lower(e.email), lower($1)) > 0 OR strpos(lower(e.employee_code), lower($1)) > 0) ' +
+        'AND ($2::integer IS NULL OR e.department_id = $2) ' +
+        'AND ($3::text IS NULL OR lower(e.designation) = lower($3)) ' +
+        'AND ($4::text IS NULL OR e.status = $4)';
+    const ordering = 'e.' + sortColumn + ' ' + sortOrder + ', e.id';
+    const { rows: [result] } = await pool.query(
+        'SELECT (SELECT count(*)::int ' + from + ') AS total, ' +
+        'COALESCE((SELECT jsonb_agg(to_jsonb(p)) FROM (' +
+        'SELECT e.*, d.name AS department_name, d.uid AS department_uid ' + from +
+        ' ORDER BY ' + ordering + ' LIMIT $5 OFFSET $6) p), \'[]\'::jsonb) AS data',
+        [...values, limit, (page - 1) * limit]
+    );
+    res.json({ ...result, page, limit, totalPages: Math.ceil(result.total / limit) });
+});
+
+router.get('/:id', async (req, res) => {
+    const { rows: [employee] } = await pool.query(
+        'SELECT e.*, d.name AS department_name, d.uid AS department_uid FROM public.employees e ' +
+        'JOIN public.departments d ON d.id = e.department_id WHERE e.id = $1',
+        [await recordId('employee', req.params.id)]
+    );
+    if (!employee) return res.status(404).json({ message: 'Employee not found.' });
+    res.json(employee);
+});
+
+router.post('/', admin, async (req, res) => {
+    const placeholders = fields.map((_, index) => '$' + (index + 1));
+    const values = await employeeValues(req.body);
+    const { password, hash } = await generateCredentials();
+    const { rows: [employee] } = await pool.query(
+        'WITH employee AS (INSERT INTO public.employees (' + fields.join(', ') + ') VALUES (' +
+        placeholders.join(', ') + ') RETURNING *), account AS (' +
+        'INSERT INTO public.users (email, password_hash, role, employee_id) ' +
+        'SELECT email, $' + (fields.length + 1) + ', \'employee\', id FROM employee RETURNING employee_id) ' +
+        'SELECT employee.* FROM employee JOIN account ON account.employee_id = employee.id', [...values, hash]
+    );
+    res.set('Cache-Control', 'no-store').status(201).json({ ...employee, generated_password: password });
+});
+
+router.put('/:id', async (req, res) => {
+    const assignments = fields.map((field, index) => field + ' = $' + (index + 1));
+    const { rows: [employee] } = await pool.query(
+        'WITH employee AS (UPDATE public.employees SET ' + assignments.join(', ') +
+        ', updated_at = now() WHERE id = $13 RETURNING *), account AS (' +
+        'UPDATE public.users u SET email = CASE WHEN $14::boolean THEN e.email ELSE u.email END, ' +
+        'credential_version = u.credential_version + CASE WHEN e.status = \'inactive\' THEN 1 ELSE 0 END, ' +
+        'updated_at = now() FROM employee e WHERE u.employee_id = e.id ' +
+        'AND (e.status = \'inactive\' OR ($14::boolean AND u.email IS DISTINCT FROM e.email))) ' +
+        'SELECT * FROM employee',
+        [...await employeeValues(req.body), await recordId('employee', req.params.id), req.user.role === 'admin']
+    );
+    if (!employee) return res.status(404).json({ message: 'Employee not found.' });
+    res.json(employee);
+});
+
+router.post('/:id/password', admin, async (req, res) => {
+    const id = await recordId('employee', req.params.id);
+    const { password, hash } = await generateCredentials();
+    const { rows: [account] } = await pool.query(
+        'INSERT INTO public.users (email, password_hash, role, employee_id) ' +
+        'SELECT email, $1, \'employee\', id FROM public.employees WHERE id = $2 ' +
+        'ON CONFLICT (employee_id) DO UPDATE SET password_hash = EXCLUDED.password_hash, ' +
+        'credential_version = users.credential_version + 1, updated_at = now() RETURNING email',
+        [hash, id]
+    );
+    if (!account) return res.status(404).json({ message: 'Employee not found.' });
+    res.set('Cache-Control', 'no-store').json({ ...account, generated_password: password });
+});
+
+router.delete('/:id', admin, async (req, res) => {
+    try {
+        const { rowCount } = await pool.query('DELETE FROM public.employees WHERE id = $1', [
+            await recordId('employee', req.params.id)
+        ]);
+        if (!rowCount) return res.status(404).json({ message: 'Employee not found.' });
+        res.status(204).end();
+    } catch (error) {
+        if (!['23503', '23001'].includes(error.code)) throw error;
+        res.status(409).json({ message: 'Employee has attendance or leave history. Set the employee status to inactive.' });
+    }
+});
+
+module.exports = router;
