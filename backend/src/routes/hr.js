@@ -26,14 +26,27 @@ router.get('/', async (req, res) => {
     res.json(rows);
 });
 
-router.post('/', admin, async (req, res) => {
-    const fields = await readAccount(req.body);
+async function createHr(client, body) {
+    const fields = await readAccount(body);
     const { password, hash } = await generateCredentials();
-    const { rows: [account] } = await pool.query(
+    const { rows: [account] } = await client.query(
         'INSERT INTO public.users (full_name, email, department_id, is_active, password_hash, role) ' +
         'VALUES ($1, $2, $3, $4, $5, \'hr\') RETURNING uid, email', [...fields, hash]
     );
-    res.set('Cache-Control', 'no-store').status(201).json({ ...account, generated_password: password });
+    return { ...account, generated_password: password };
+}
+
+router.post('/', async (req, res) => {
+    if (req.user.role === 'admin') {
+        return res.set('Cache-Control', 'no-store').status(201).json(await createHr(pool, req.body));
+    }
+    const [full_name, email, department_id, is_active] = await readAccount(req.body);
+    const { rows: [request] } = await pool.query(
+        'INSERT INTO public.account_requests (requested_by, target_role, department_id, payload) ' +
+        'VALUES ($1, \'hr\', $2, $3) RETURNING uid, status',
+        [req.user.id, department_id, { full_name, email, department_id, is_active }]
+    );
+    res.status(202).json(request);
 });
 
 router.put('/:id', admin, async (req, res) => {
@@ -64,3 +77,4 @@ router.delete('/:id', admin, async (req, res) => {
 });
 
 module.exports = router;
+module.exports.createHr = createHr;

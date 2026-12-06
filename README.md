@@ -6,7 +6,7 @@ Use Node.js 24 and PostgreSQL. Run the commands from the repository root.
 
 1. Run `npm --prefix backend ci` and `npm --prefix frontend ci`.
 2. Copy `backend/.env.example` to `backend/.env`. Set `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, and `PGPASSWORD` for your database. Generate a JWT secret with `node -p "require('node:crypto').randomBytes(32).toString('hex')"` and set `JWT_SECRET` locally.
-3. For a fresh database, open a shell in `backend/` and run `node --env-file=.env src/modals/initialize.js` with a PostgreSQL role allowed to install `btree_gist`. The schema source lives in `backend/src/modals/`. The SQL under `database/migrations/` documents the pgAdmin changes. For an existing database, apply pending migrations in number order. Migration `007_add_account_roles.sql` preserves existing admin sign-ins.
+3. For a fresh database, open a shell in `backend/` and run `node --env-file=.env src/modals/initialize.js` with a PostgreSQL role allowed to install `btree_gist`. The schema source lives in `backend/src/modals/`. The SQL under `database/migrations/` documents the pgAdmin changes. For an existing database, apply pending migrations in number order. Migration `007_add_account_roles.sql` preserves existing admin sign-ins. Migration `008_staff_workflows.sql` adds approval requests and HR attendance and leave records.
 4. In `backend/`, set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in your shell. Run `node --env-file=.env src/create-admin.js` once, then clear those shell variables. The seed script requires at least 12 characters and at most 72 UTF-8 bytes for the password.
 5. From the repository root, start `npm --prefix backend run dev` and `npm --prefix frontend run dev` in separate terminals. Open `http://127.0.0.1:5173` and sign in with the seeded admin.
 
@@ -30,8 +30,8 @@ The frontend is a React application with protected routes, reusable forms, confi
 | Role | Permissions |
 | --- | --- |
 | Admin | All management features, including creating, editing, deleting, and generating passwords for HR and employee accounts. |
-| HR | View and edit employee records across departments. Review, submit, approve, and reject employee leave. View departments and the active HR directory across departments. |
-| Employee | Submit and view their own leave requests. |
+| HR | View and edit employee records, manage attendance, and decide employee leave within the assigned department. Submit personal leave and HR account requests. View the active HR directory across departments. |
+| Employee | Browse, edit, and delete employee records, request new employee accounts, and submit and view their own leave. |
 
 Creating an HR or employee account generates a password and returns it once. Admins can generate a replacement, which invalidates existing sessions, or use the same action to enable sign-in for employee records created before accounts were introduced. The admin can update an employee’s sign-in email by editing their email; an HR edit changes only the employee’s contact email.
 
@@ -45,6 +45,21 @@ Creating an HR or employee account generates a password and returns it once. Adm
 | POST /api/employees/:id/password | Admin enables sign-in or generates a replacement employee password |
 
 Passwords are returned as `generated_password` on creation and reset. Ordinary record reads omit passwords. Employee self-service requests to `/api/leaves` are always scoped to the signed-in employee, regardless of any employee ID in the request.
+
+Employee account requests are reviewed by an admin or the HR assigned to the requested department. HR account requests require an admin decision. Only approval creates the account and issues the generated password. Passwords stay hashed in the account record after issuance. The dashboard's theme switch remembers the browser preference. The staff activity chart uses recorded attendance for worked days and approved calendar days for leave, within the selected dates.
+
+| Method and path | Workflow |
+| --- | --- |
+| GET /api/approvals | List visible account requests |
+| PUT /api/approvals/:uid | Approve or reject a pending request |
+| GET /api/profiles/me | View the signed-in account |
+| PUT /api/profiles/me | Update your display name |
+| GET /api/profiles/admins | Search administrator contacts with `search` |
+| PUT /api/attendance/:id | Update attendance for a visible staff member |
+| PUT /api/leaves/:id | Edit an accessible pending leave request |
+| GET /api/departments?catalog=true | List department names and IDs for account forms |
+
+For attendance and leave, `hr_id` accepts an HR UID in place of `employee_id`. HR may omit both fields to submit their own leave. Admin or same-department HR can decide employee leave. Only admins can decide HR leave.
 
 ## API
 

@@ -7,17 +7,19 @@ import { Dashboard, Reports } from './overview';
 import { Departments, EmployeeProfile, Employees } from './people';
 import { Attendance, Leaves } from './time';
 import { HrDirectory } from './accounts';
+import { Approvals, Profile } from './workspace';
 import './styles.css';
+import './workspace-theme.css';
 
 const navigation = [
-    ['/', 'Overview', '⌂'], ['/employees', 'Employees', '♙'], ['/departments', 'Departments', '▤'],
-    ['/hr', 'HR directory', '◇'], ['/attendance', 'Attendance', '◷'], ['/leaves', 'Leave requests', '▣'], ['/reports', 'Reports', '▥']
+    ['/', 'Dashboard', '⌂'], ['/employees', 'Employees', '♙'], ['/departments', 'Departments', '▤'],
+    ['/hr', 'HR directory', '◇'], ['/leaves', 'Leave requests', '▣'], ['/attendance', 'Attendance', '◷'], ['/approvals', 'Account approvals', '✓'], ['/reports', 'Reports', '▥'], ['/profile', 'My profile', '◎']
 ];
 
 const rolePaths = {
     admin: navigation.map(([path]) => path),
-    hr: ['/employees', '/departments', '/hr', '/leaves'],
-    employee: ['/leaves']
+    hr: ['/employees', '/departments', '/hr', '/leaves', '/attendance', '/approvals', '/profile'],
+    employee: ['/employees', '/leaves', '/approvals', '/profile']
 };
 const homeFor = role => rolePaths[role]?.[0] ?? '/';
 
@@ -62,7 +64,7 @@ function Login({ session }) {
     </section></main>;
 }
 
-function Layout({ session }) {
+function Layout({ session, theme, toggleTheme }) {
     const location = useLocation();
     const navigate = useNavigate();
     const [menu, setMenu] = useState(false);
@@ -80,7 +82,7 @@ function Layout({ session }) {
         </aside>
         <div className="workspace"><header className="topbar">
             <button className="menu-button" aria-expanded={menu} aria-controls="main-navigation" onClick={() => setMenu(value => !value)}>Menu</button>
-            <div className="account"><span className="role-label">{role === 'hr' ? 'HR' : role}</span><span>{session.user.email}</span><button onClick={() => { navigate('/login', { replace: true }); setSession(null); }}>Sign out</button></div>
+            <div className="account"><button className="theme-toggle" type="button" onClick={toggleTheme} aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} title={theme === 'dark' ? 'Light mode' : 'Dark mode'}>{theme === 'dark' ? '☀' : '☾'}</button><Link to="/profile" className="role-label">{role === 'hr' ? 'HR' : role}</Link><span>{session.user.email}</span><button onClick={() => { navigate('/login', { replace: true }); setSession(null); }}>Sign out</button></div>
         </header><main className="content"><Outlet context={{ role }} /></main></div>
     </div>;
 }
@@ -88,6 +90,12 @@ function Layout({ session }) {
 function App() {
     const [session, updateSession] = useState(getSession);
     const [notice, setNotice] = useState('');
+    const [theme, setTheme] = useState(() => localStorage.getItem('hr-theme') === 'dark' ? 'dark' : 'light');
+    useEffect(() => {
+        document.documentElement.dataset.theme = theme;
+        localStorage.setItem('hr-theme', theme);
+    }, [theme]);
+    const toggleTheme = () => setTheme(value => value === 'dark' ? 'light' : 'dark');
     useEffect(() => {
         const sync = () => { updateSession(getSession()); setNotice(''); };
         window.addEventListener('hr-session', sync);
@@ -101,7 +109,7 @@ function App() {
     return <NoticeContext.Provider value={setNotice}>
         <Routes>
             <Route path="/login" element={<Login session={session} />} />
-            <Route element={<Layout session={session} />}>
+            <Route element={<Layout session={session} theme={theme} toggleTheme={toggleTheme} />}>
                 <Route index element={<Dashboard />} />
                 <Route path="departments" element={<Departments />} />
                 <Route path="employees" element={<Employees />} />
@@ -110,6 +118,8 @@ function App() {
                 <Route path="attendance" element={<Attendance />} />
                 <Route path="leaves" element={<Leaves />} />
                 <Route path="reports" element={<Reports />} />
+                <Route path="approvals" element={<Approvals />} />
+                <Route path="profile" element={<Profile />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
         </Routes>

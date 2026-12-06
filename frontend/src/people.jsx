@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useOutletContext, useParams } from 'react-router-dom';
+import { Link, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { api, messageFor } from './api';
 import { CredentialsDialog } from './accounts';
 import {
@@ -44,7 +44,8 @@ export function Departments() {
         <div className="panel">
             <div className="filters"><Field name="search" label="Search by name" placeholder="e.g. Engineering" value={search} onChange={setSearch} /></div>
             <Result request={departments}>{rows => <Table rows={rows} columns={[
-                ['Department', 'name'], ['Description', 'description'], ['Employees', 'employee_count'],
+                ['Department', 'name'], ['Description', 'description'], ['Employees', row => <Link to={'/employees?department=' + recordKey(row)}>{row.employee_count}</Link>],
+                ['HR accounts', row => <Link to={'/hr?department=' + recordKey(row)}>{row.hr_count}</Link>],
                 ['Status', row => <Status value={row.status} />], ['Created', row => displayDate(row.created_at)],
                 ...(role === 'admin' ? [['Actions', row => <RowActions row={row} label={row.name} onEdit={setEditing} onDelete={setDeleting} />]] : [])
             ]} />}</Result>
@@ -85,7 +86,8 @@ export function Employees() {
     const [credentials, setCredentials] = useState(null);
     const [resetError, setResetError] = useState('');
     const [resetting, setResetting] = useState(false);
-    const [filters, setFilters] = useState({ search: '', department_id: '', designation: '', status: '', sort: 'full_name', order: 'asc', page: 1 });
+    const [query] = useSearchParams();
+    const [filters, setFilters] = useState({ search: '', department_id: query.get('department') ?? '', designation: '', status: '', sort: 'full_name', order: 'asc', page: 1 });
     const [editing, setEditing] = useState(null);
     const [deleting, setDeleting] = useState(null);
     const departments = useResource('/departments');
@@ -102,15 +104,15 @@ export function Employees() {
         if (editing.id) await api.put('/employees/' + recordKey(editing), clean(values));
         else {
             const { data } = await api.post('/employees', clean(values));
-            setCredentials(data);
+            if (data.generated_password) setCredentials(data);
         }
-        notify(editing.id ? 'Employee updated.' : 'Employee added.');
+        notify(editing.id ? 'Employee updated.' : admin ? 'Employee added.' : 'Employee request submitted for approval.');
         setEditing(null);
         employees.reload();
     }
 
     return <Page title="Employees" description="Browse staff records and manage employee profiles."
-        action={admin && <button className="primary" disabled={!choices.length} onClick={() => setEditing({ status: 'active' })}>Add employee</button>}>
+        action={role !== 'hr' && <button className="primary" disabled={!choices.length} onClick={() => setEditing({ status: 'active' })}>{admin ? 'Add employee' : 'Request new employee'}</button>}>
         {resetError && <p className="error" role="alert">{resetError}</p>}
         {credentials && <CredentialsDialog account={credentials} onClose={() => setCredentials(null)} />}
         {departments.error && <p className="error" role="alert">{departments.error} <button onClick={departments.reload}>Retry</button></p>}
@@ -129,14 +131,15 @@ export function Employees() {
                     ['Employee', row => <Link to={'/employees/' + recordKey(row)}>{row.full_name}</Link>],
                     ['Employee ID', 'employee_code'], ['Email', 'email'], ['Department', 'department_name'], ['Designation', 'designation'],
                     ['Status', row => <Status value={row.status} />],
-                    ['Actions', row => <div className="row-actions"><RowActions row={row} label={row.full_name} onEdit={setEditing} onDelete={admin ? setDeleting : undefined} />
+                    ...(admin ? [['Sign-in', row => row.has_login ? 'Enabled' : 'Not set up']] : []),
+                    ['Actions', row => <div className="row-actions"><RowActions row={row} label={row.full_name} onEdit={setEditing} onDelete={role !== 'hr' ? setDeleting : undefined} />
                         {admin && <button disabled={resetting} onClick={async () => {
                             if (!window.confirm('Generate a new password and revoke this employee’s existing sessions?')) return;
                             setResetting(true);
                             setResetError('');
                             try {
                                 const { data } = await api.post('/employees/' + recordKey(row) + '/password');
-                                setCredentials(data);
+                                if (data.generated_password) setCredentials(data);
                             } catch (error) { setResetError(await messageFor(error)); }
                             finally { setResetting(false); }
                         }}>Generate password</button>}</div>]
@@ -177,8 +180,8 @@ export function EmployeeProfile() {
         <div className="panel profile"><h2>Employee details</h2><dl>{Object.entries(labels).map(([key, label]) =>
             <div key={key}><dt>{label}</dt><dd>{key === 'status' ? human(employee[key]) : key.startsWith('date_') ? displayDate(employee[key]) : employee[key] ?? '—'}</dd></div>)}</dl></div>
         <div className="profile-links">
-            {role === 'admin' && <Link className="button" to={'/attendance?employee_id=' + recordKey(employee)}>Attendance history</Link>}
-            <Link className="button" to={'/leaves?employee_id=' + recordKey(employee)}>Leave history</Link>
+            {role !== 'employee' && <Link className="button" to={'/attendance?employee_id=' + recordKey(employee)}>Attendance history</Link>}
+            {role !== 'employee' && <Link className="button" to={'/leaves?employee_id=' + recordKey(employee)}>Leave history</Link>}
         </div>
     </Page>}</Result>;
 }

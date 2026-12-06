@@ -32,7 +32,7 @@ function DashboardCharts() {
 
 export function Dashboard() {
     const request = useResource('/dashboard');
-    return <Page title="Overview" description="Employee, attendance, and leave activity across your organization.">
+    return <Page title="Dashboard" description="Employee, attendance, and leave activity across your organization.">
         <Result request={request}>{data => <>
             <Cards entries={[
                 ['Total employees', data.total_employees], ['Departments', data.total_departments],

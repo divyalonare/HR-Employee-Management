@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { useOutletContext } from 'react-router-dom';
+import { useOutletContext, useSearchParams } from 'react-router-dom';
 import { api, messageFor } from './api';
-import { ConfirmDelete, EditForm, Modal, Page, recordKey, Result, Status, Table, useNotice, useResource } from './ui';
+import { ConfirmDelete, EditForm, Field, Modal, Page, recordKey, Result, Status, Table, useNotice, useResource } from './ui';
 
 export function CredentialsDialog({ account, onClose }) {
     const [copied, setCopied] = useState(false);
@@ -22,7 +22,10 @@ export function HrDirectory() {
     const { role } = useOutletContext();
     const admin = role === 'admin';
     const directory = useResource('/hr');
-    const departments = useResource(admin ? '/departments' : null);
+    const departments = useResource('/departments', { catalog: true });
+    const [query] = useSearchParams();
+    const [search, setSearch] = useState('');
+    const [department, setDepartment] = useState(query.get('department') ?? '');
     const [editing, setEditing] = useState(null);
     const [deleting, setDeleting] = useState(null);
     const [credentials, setCredentials] = useState(null);
@@ -37,11 +40,18 @@ export function HrDirectory() {
         { name: 'is_active', label: 'Status', choices: [['true', 'Active'], ['false', 'Inactive']] }
     ];
     return <Page title="HR directory" description="Find HR contacts across departments."
-        action={admin && <button className="primary" disabled={!choices.length} onClick={() => setEditing({})}>Add HR account</button>}>
+        action={<button className="primary" disabled={!choices.length} onClick={() => setEditing({})}>{admin ? 'Add HR account' : 'Request new HR account'}</button>}>
         {admin && departments.data && !choices.length && <p className="callout">Create a department before adding an HR account.</p>}
         {admin && departments.error && <p className="error" role="alert">{departments.error} <button onClick={departments.reload}>Retry</button></p>}
         {error && <p className="error" role="alert">{error}</p>}
-        <div className="panel"><Result request={directory}>{rows => <Table rows={rows} empty="No HR accounts to display." columns={[
+        <div className="panel"><div className="filters">
+            <Field name="search" label="Search HR" value={search} onChange={setSearch} />
+            <Field name="department" label="Department" value={department} onChange={setDepartment} choices={ [
+                ['', 'All departments'], ...new Map((directory.data ?? []).map(row => [row.department_uid, row.department_name]))] } />
+        </div><Result request={directory}>{rows => <Table rows={rows.filter(row =>
+            (!department || row.department_uid === department) &&
+            (row.full_name + ' ' + row.email).toLowerCase().includes(search.trim().toLowerCase())
+        )} empty="No HR accounts to display." columns={[
             ['Name', 'full_name'], ['Email', 'email'], ['Department', 'department_name'],
             ['Status', row => <Status value={row.is_active ? 'active' : 'inactive'} />],
             ...(admin ? [['Actions', row => <div className="row-actions">
@@ -62,9 +72,9 @@ export function HrDirectory() {
             onClose={() => setEditing(null)} onSubmit={async values => {
                 const payload = { ...values, is_active: values.is_active === 'true' };
                 if (editing.uid) await api.put('/hr/' + editing.uid, payload);
-                else { const { data } = await api.post('/hr', payload); setCredentials(data); }
+                else { const { data } = await api.post('/hr', payload); if (data.generated_password) setCredentials(data); }
                 setEditing(null);
-                notify(editing.uid ? 'HR account updated.' : 'HR account created.');
+                notify(editing.uid ? 'HR account updated.' : admin ? 'HR account created.' : 'HR account request submitted for approval.');
                 directory.reload();
             }} />}
         {deleting && <ConfirmDelete label={deleting.full_name} onClose={() => setDeleting(null)} onDelete={async () => {

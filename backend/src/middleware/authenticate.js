@@ -18,7 +18,7 @@ module.exports = async function authenticate(req, res, next) {
     }
 
     const { rows: [user] } = await pool.query(
-        "SELECT u.id, u.email, u.role, u.employee_id FROM public.users u LEFT JOIN public.employees e ON e.id = u.employee_id " +
+        "SELECT u.id, u.email, u.role, u.employee_id, u.department_id FROM public.users u LEFT JOIN public.employees e ON e.id = u.employee_id " +
         "WHERE u.id = $1 AND u.credential_version = $2 AND u.is_active AND (e.id IS NULL OR e.status = 'active')",
         [id, version]
     );

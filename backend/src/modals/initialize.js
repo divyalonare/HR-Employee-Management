@@ -2,7 +2,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { Client } = require('pg');
 
-const tables = ['departments', 'users', 'employees', 'attendance', 'leave_requests', 'account_roles'];
+const tables = ['departments', 'users', 'employees', 'attendance', 'leave_requests', 'account_roles', 'staff_workflows'];
 const client = new Client();
 
 async function initialize() {
