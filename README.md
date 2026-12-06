@@ -4,11 +4,26 @@
 
 Use Node.js 24 and PostgreSQL. Run the commands from the repository root.
 
-1. Run `npm --prefix backend ci`.
+1. Run `npm --prefix backend ci` and `npm --prefix frontend ci`.
 2. Copy `backend/.env.example` to `backend/.env`. Set `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, and `PGPASSWORD` for your database. Generate a JWT secret with `node -p "require('node:crypto').randomBytes(32).toString('hex')"` and set `JWT_SECRET` locally.
 3. For a fresh database, open a shell in `backend/` and run `node --env-file=.env src/modals/initialize.js` with a PostgreSQL role allowed to install `btree_gist`. The schema source lives in `backend/src/modals/`. The SQL under `database/migrations/` documents the pgAdmin changes. For an existing database, apply pending migrations in number order. Migration `007_add_account_roles.sql` preserves existing admin sign-ins.
 4. In `backend/`, set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in your shell. Run `node --env-file=.env src/create-admin.js` once, then clear those shell variables. The seed script requires at least 12 characters and at most 72 UTF-8 bytes for the password.
-5. From the repository root, start `npm --prefix backend run dev`. The API listens at `http://127.0.0.1:3000`.
+5. From the repository root, start `npm --prefix backend run dev` and `npm --prefix frontend run dev` in separate terminals. Open `http://127.0.0.1:5173` and sign in with the seeded admin.
+
+Vite forwards `/api` to `http://127.0.0.1:3000` by default. If you change the API port, set `HR_API_TARGET` in the frontend shell before starting Vite. Run `npm --prefix frontend run build` for the production bundle and `npm --prefix frontend run preview` to preview it locally with the API running.
+
+## Assignment walkthrough
+
+| Module | Verify in the app |
+| --- | --- |
+| Authentication and dashboard | Open a protected page while signed out, sign in, check all four totals and recently added employees, then sign out. |
+| Departments | Add, search, edit, and delete a department. Assign an employee and confirm the employee count and deletion conflict. |
+| Employees | Create and update a profile, search by name, email, and employee ID, filter by department and designation, sort, and paginate. Confirm deletion of an employee with an empty history. |
+| Attendance | Mark attendance, open the record, search and filter by date or employee, and check the summary. Repeat the entry to confirm the duplicate rule. |
+| Leave | Submit a request, confirm overlap handling, approve or reject pending requests, and filter by employee, status, and date. |
+| Reports | Review department distribution, active/inactive totals, daily attendance, employee attendance history, leave totals, and joining records. Change the date filters and download the employee CSV. |
+
+The frontend is a React application with protected routes, reusable forms, confirmation dialogs, status feedback, charts, and responsive navigation. The app supports admin, HR, and employee accounts. See the access matrix below.
 
 ## Account access
 
