@@ -32,6 +32,16 @@ api.interceptors.response.use(response => response, error => {
     return Promise.reject(error);
 });
 
+export async function login(credentials) {
+    try {
+        return await api.post('/auth/login', credentials);
+    } catch (error) {
+        if (error.response?.status !== 503 || error.response.data?.code !== 'HR_PROXY_RESET') throw error;
+        await new Promise(resolve => setTimeout(resolve, 400));
+        return api.post('/auth/login', credentials);
+    }
+}
+
 export async function messageFor(error) {
     const data = error.response?.data;
     if (data instanceof Blob && data.type.includes('json')) {

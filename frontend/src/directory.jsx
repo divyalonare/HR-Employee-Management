@@ -53,7 +53,7 @@ export function WorkspaceControls({ session, profile, theme, toggleTheme, profil
         function shortcut(event) {
             if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
                 event.preventDefault();
-                if (!searching) setSearching(true);
+                if (!searching && !trigger.current?.closest('[inert]')) setSearching(true);
             }
         }
         document.addEventListener('keydown', shortcut);

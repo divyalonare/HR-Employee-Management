@@ -1,0 +1,143 @@
+@import '@fontsource/poppins/latin-400.css';
+@import '@fontsource/poppins/latin-500.css';
+@import '@fontsource/poppins/latin-700.css';
+
+.login {
+    display: block;
+    min-height: 100dvh;
+    padding: 0;
+    background: #fff;
+    color: var(--charcoal);
+    color-scheme: light;
+    font-family: Poppins, "Segoe UI", sans-serif;
+}
+.login .login-card {
+    display: grid;
+    grid-template-columns: 47.75% minmax(0, 1fr);
+    width: 100%;
+    min-height: 100dvh;
+    padding: 0;
+    border-radius: 0;
+    background: #fff;
+}
+.login-intro {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    gap: clamp(1.25rem, 4dvh, 2.75rem);
+    min-width: 0;
+    padding: clamp(1.75rem, 6.5dvh, 4rem) clamp(1.5rem, 4vw, 4.5rem);
+    background: var(--charcoal);
+    color: var(--paper);
+}
+.login-brand {
+    display: flex;
+    align-items: center;
+    gap: .85rem;
+}
+.login-mark {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 2.75rem;
+    aspect-ratio: 1;
+    border-radius: .7rem;
+    background: var(--pale-blue);
+    color: var(--charcoal);
+    font-size: .95rem;
+    font-weight: 700;
+}
+.login .login-intro .login-brand h1 {
+    margin: 0;
+    font-size: clamp(1.1rem, 2vw, 1.55rem);
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -.025em;
+}
+.login-visual {
+    position: relative;
+    width: 100%;
+    max-width: 37rem;
+    min-height: 0;
+    justify-self: center;
+}
+.login-visual img {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: auto;
+    height: auto;
+    max-width: 92%;
+    max-height: 92%;
+    /* Tint the illustration and let the panel show through the artwork's dark background. */
+    filter: url("data:image/svg+xml,\
+<svg xmlns='http://www.w3.org/2000/svg'>\
+<filter id='palette' color-interpolation-filters='sRGB'>\
+<feColorMatrix in='SourceGraphic' result='blue' values='1.23862 -1.78014 1.68195 0 -0.04402 -0.13056 0.60746 0.59775 0 -0.03170 -0.31513 0.87762 0.49953 0 -0.01571 0 0 0 1 0'/>\
+<feColorMatrix in='SourceGraphic' result='visibleInk' values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 2.5512 8.5824 0.8664 0 -2.46'/>\
+<feComposite in='blue' in2='visibleInk' operator='in'/>\
+</filter>\
+</svg>#palette");
+}
+.login .login-tagline {
+    margin: 0;
+    color: var(--paper);
+    font-size: clamp(.875rem, 1.2vw, 1rem);
+    font-weight: 500;
+    text-align: center;
+}
+.login-form-panel {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    min-width: 0;
+    padding: 1.5rem 1.25rem;
+    position: relative;
+    isolation: isolate;
+    overflow: clip;
+    background: #fff;
+}
+.login .login-form-panel .doodle-wallpaper { opacity: 1; }
+.login .login-card form {
+    display: grid;
+    width: min(100%, 20.625rem);
+    gap: .85rem;
+}
+.login .login-card form h2 {
+    margin: 0 0 .55rem;
+    font-size: 1.875rem;
+    font-weight: 700;
+    letter-spacing: -.035em;
+    line-height: 1.15;
+}
+.login .login-card form label {
+    color: #505753;
+    font-size: .6875rem;
+    font-weight: 700;
+}
+.login .login-card form input {
+    min-height: 2.4rem;
+    border-color: #20292e52;
+    background: #f4f5f755;
+    color: var(--charcoal);
+}
+.login .login-card form > button {
+    min-height: 2.4rem;
+    background: #006477e8;
+    border-color: #006477;
+    color: var(--paper);
+    font-size: .75rem;
+    font-weight: 700;
+}
+.login .login-card form > button:hover:not(:disabled) { background: #005461; }
+.login .login-card .password-toggle { bottom: .37rem; }
+.login .login-card form .error { margin: 0; }
+
+@media (min-width: 681px) {
+    .login .login-card form { margin: 0 2.375rem 0 0; }
+}
+@media (max-width: 680px) {
+    .login .login-card { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+    .login-intro { gap: .75rem; padding: 1.5rem; }
+    .login-visual { height: clamp(8rem, 33vw, 13rem); }
+    .login-form-panel { padding: 3rem 1.25rem; }
+}
