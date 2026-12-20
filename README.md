@@ -4,17 +4,41 @@ A full-stack Mini HR & Employee Management System built with **React**, **Node.j
 
 ## Table of contents
 
-1. [Tech stack](#tech-stack)
-2. [Features](#features)
-3. [Architecture](#architecture)
-4. [Project structure](#project-structure)
-5. [Setup and run locally](#setup-and-run-locally)
-6. [Environment variables](#environment-variables)
-7. [Database design](#database-design)
-8. [Roles and access](#roles-and-access)
-9. [API documentation](#api-documentation)
-10. [Business rules](#business-rules)
-11. [Design decisions and known limitations](#design-decisions-and-known-limitations)
+1. [Interface](#interface)
+2. [Tech stack](#tech-stack)
+3. [Features](#features)
+4. [Architecture](#architecture)
+5. [Project structure](#project-structure)
+6. [Setup and run locally](#setup-and-run-locally)
+7. [Environment variables](#environment-variables)
+8. [Database design](#database-design)
+9. [Roles and access](#roles-and-access)
+10. [API documentation](#api-documentation)
+11. [Business rules](#business-rules)
+12. [Design decisions and known limitations](#design-decisions-and-known-limitations)
+
+## Interface
+
+These screenshots show the HR workspace with fictional employee and attendance records. The available pages and actions depend on the signed-in user's [role](#roles-and-access).
+
+![HR sign-in page with an employee directory illustration and email and password fields](screenshots/login.png)
+
+![Administrator dashboard with workforce metrics, an attendance calendar, and a profile sidebar](screenshots/dashboard.png)
+
+The administrator dashboard shows headcount, departments, today's attendance in IST, pending leave, and recently added employees. Select a date in the attendance calendar to open that day's records.
+
+![Reports page with date filters, charts for headcount, attendance and leave, and a CSV export button](screenshots/reports.png)
+
+Administrators can filter reports by date, review attendance and leave totals, and export employee records as CSV.
+
+<details>
+<summary>Employee directory</summary>
+
+![Employee directory with search, department and status filters, and administrator account actions](screenshots/employees.png)
+
+Search by name, email, or employee ID, filter by department, designation, or status, and open a record to view its profile.
+
+</details>
 
 ## Tech stack
 
@@ -69,6 +93,7 @@ backend/
 database/migrations/    Numbered SQL migrations for existing databases
 frontend/
   src/                  React pages and components (main.jsx holds routes and layout)
+screenshots/            UI screenshots used in this README
 ```
 
 ## Setup and run locally
